@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: __PRODUCTION_URL__/sitemap.xml
