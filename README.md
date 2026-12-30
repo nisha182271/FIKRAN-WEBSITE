@@ -6,15 +6,19 @@ The official FIKRAN website: a responsive, single-page presentation of the compa
 
 This site uses native HTML, CSS and JavaScript. Node.js is required for the dependency-free production build.
 
-## Configure the production domain
+## GitHub Pages deployment
 
-Before deployment, replace the reserved placeholder URL in `site-config.json` with the verified HTTPS origin where this website will be hosted. Then run the production build:
+The production build is configured for `https://nisha182271.github.io/FIKRAN-WEBSITE/`. Relative asset paths preserve the repository subpath, and the generated canonical/social metadata, sitemap and robots sitemap URL use that target.
+
+The workflow in `.github/workflows/deploy.yml` builds `dist/` with `npm run build` and publishes it to GitHub Pages on pushes to `main` or manual workflow dispatch. In repository settings, set **Settings → Pages → Build and deployment → Source** to **GitHub Actions**. The first deployment may require enabling Pages for the repository.
+
+Run the production build locally with:
 
 ```powershell
 npm run build
 ```
 
-The build validates the page metadata and crawler directives, then creates `dist/` with the canonical and social URLs, JSON-LD, `sitemap.xml`, `robots.txt` and public images. Deploy the contents of `dist/`; the placeholder domain is intentionally not indexable on the public web.
+The build validates page metadata, the Netlify form markup, and all local asset references in `dist/`.
 
 ## Local preview
 
@@ -39,4 +43,4 @@ Then open `http://localhost:4173`. Local preview URLs are not written into the s
 - `sitemap.xml` — generated homepage sitemap
 - `scripts/build.mjs` — validates SEO essentials and generates the deployable static site in `dist/`
 
-The enquiry form submits to Netlify Forms as `fikran-enquiry`, with browser validation and a honeypot spam field. In the Netlify site dashboard, enable form detection under **Forms**, then deploy the generated `dist/` output (or redeploy after enabling detection) so Netlify can detect the production form. Netlify's post-processing removes `data-netlify="true"` from the deployed HTML when detection runs; `dist/index.html` must retain it as the build input. View captured enquiries in **Forms → fikran-enquiry → Submissions**. The production build verifies the form fields and submission handler in `dist/`. Local static preview servers do not process Netlify form submissions.
+The enquiry form remains configured for Netlify Forms, but GitHub Pages does not process Netlify submissions. The form intentionally reports that the service is unavailable unless Netlify is the host and has processed the form. No enquiry submission service has been connected or verified for GitHub Pages.

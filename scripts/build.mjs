@@ -1,4 +1,4 @@
-import { cp, mkdir, readFile, writeFile } from "node:fs/promises";
+import { access, cp, mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -7,15 +7,21 @@ const output = resolve(root, "dist");
 const config = JSON.parse(await readFile(resolve(root, "site-config.json"), "utf8"));
 const productionUrl = new URL(config.productionUrl);
 
-if (productionUrl.protocol !== "https:" || productionUrl.pathname !== "/" || productionUrl.search || productionUrl.hash) {
-  throw new Error("site-config.json productionUrl must be an HTTPS origin without a path, query, or fragment.");
+if (
+  productionUrl.protocol !== "https:" ||
+  !productionUrl.pathname.endsWith("/") ||
+  productionUrl.search ||
+  productionUrl.hash
+) {
+  throw new Error("site-config.json productionUrl must be an HTTPS URL ending in a path slash, without a query or fragment.");
 }
 
 if (/localhost|127\.0\.0\.1|0\.0\.0\.0/i.test(productionUrl.hostname)) {
   throw new Error("site-config.json productionUrl cannot point to localhost.");
 }
 
-const origin = productionUrl.origin;
+const publicBaseUrl = `${productionUrl.origin}${productionUrl.pathname.replace(/\/+$/, "")}`;
+const publicSiteUrl = `${publicBaseUrl}/`;
 const sourceHtml = await readFile(resolve(root, "index.html"), "utf8");
 const sourceScript = await readFile(resolve(root, "script.js"), "utf8");
 
@@ -29,10 +35,10 @@ if ((sourceHtml.match(/<h1(?:\s|>)/gi) || []).length !== 1) {
 
 function assertNetlifyEnquiryForm(html, source) {
   const enquiryForm = html.match(
-    /<form\b(?=[^>]*\bname="fikran-enquiry")(?=[^>]*\bdata-netlify="true")(?=[^>]*\bmethod="post")(?=[^>]*\baction="\/")[^>]*>[\s\S]*?<\/form>/i
+    /<form\b(?=[^>]*\bname="fikran-enquiry")(?=[^>]*\bdata-netlify="true")(?=[^>]*\bmethod="post")(?=[^>]*\baction="\.\/")[^>]*>[\s\S]*?<\/form>/i
   );
   if (!enquiryForm || !/\bname="form-name"\s+value="fikran-enquiry"/i.test(enquiryForm[0])) {
-    throw new Error(`${source} must contain the POST Netlify Forms "fikran-enquiry" form and hidden form-name field.`);
+    throw new Error(`${source} must contain the POST "fikran-enquiry" form, its hidden form-name field, and a relative action.`);
   }
 
   for (const field of [
@@ -105,18 +111,18 @@ if (!structuredDataMatch) {
   throw new Error("Homepage is missing its JSON-LD structured data.");
 }
 const structuredData = JSON.parse(
-  structuredDataMatch[1].replaceAll("__PRODUCTION_URL__", origin)
+  structuredDataMatch[1].replaceAll("__PRODUCTION_URL__", publicBaseUrl)
 );
 const structuredTypes = structuredData["@graph"].map((item) => item["@type"]);
 if (!structuredTypes.includes("Organization") || !structuredTypes.includes("WebSite")) {
   throw new Error("JSON-LD must include Organization and WebSite structured data.");
 }
 
-const sitemap = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n  <url>\n    <loc>${origin}/</loc>\n  </url>\n</urlset>\n`;
-const html = sourceHtml.replaceAll("__PRODUCTION_URL__", origin);
+const sitemap = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n  <url>\n    <loc>${publicSiteUrl}</loc>\n  </url>\n</urlset>\n`;
+const html = sourceHtml.replaceAll("__PRODUCTION_URL__", publicBaseUrl);
 const robots = (await readFile(resolve(root, "robots.txt"), "utf8")).replaceAll(
   "__PRODUCTION_URL__",
-  origin
+  publicBaseUrl
 );
 
 if (/__PRODUCTION_URL__/.test(html + robots + sitemap)) {
@@ -138,6 +144,22 @@ assertNetlifySubmissionHandler(
   await readFile(resolve(output, "script.js"), "utf8"),
   "dist/script.js"
 );
+for (const [, assetPath] of html.matchAll(/\b(?:src|href)="([^"]+)"/gi)) {
+  if (assetPath.startsWith("/")) {
+    throw new Error(`Absolute root asset path does not support the GitHub Pages repository subpath: ${assetPath}`);
+  }
+  if (!assetPath.startsWith("./")) continue;
+
+  const localPath = resolve(output, decodeURIComponent(assetPath.slice(2)));
+  if (!localPath.startsWith(`${output}${process.platform === "win32" ? "\\" : "/"}`)) {
+    throw new Error(`Asset path escapes the generated site directory: ${assetPath}`);
+  }
+  try {
+    await access(localPath);
+  } catch {
+    throw new Error(`Generated site is missing a referenced asset: ${assetPath}`);
+  }
+}
 await writeFile(resolve(output, "robots.txt"), robots);
 await writeFile(resolve(output, "sitemap.xml"), sitemap);
 await writeFile(resolve(root, "sitemap.xml"), sitemap);
@@ -146,4 +168,4 @@ if (productionUrl.hostname.endsWith(".example")) {
   console.warn("Build uses the reserved placeholder domain. Set site-config.json before deployment.");
 }
 
-console.log(`Production site built in dist/ for ${origin}`);
+console.log(`Production site built in dist/ for ${publicSiteUrl}`);
