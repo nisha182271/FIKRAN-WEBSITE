@@ -460,14 +460,13 @@
               </dl>
             </div>
           </aside>
-          <form class="contact-form" id="contact-form" name="fikran-enquiry" method="post" action="./" data-netlify="true" data-netlify-honeypot="bot-field">
-            <input type="hidden" name="form-name" value="fikran-enquiry" />
+          <form class="contact-form" id="contact-form" name="fikran-enquiry" method="post" action="https://script.google.com/macros/s/AKfycbw6yTMk2XVAa6muc4iSIgmdJwBVGD7sGmc1QFqhakCn8ymDJUH3xH2NqVNTaiVcEC78/exec" target="enquiry-response-frame">
             <div class="form-honeypot" aria-hidden="true">
-              <label>Leave this field empty<input name="bot-field" tabindex="-1" autocomplete="off" /></label>
+              <label>Leave this field empty<input name="website" tabindex="-1" autocomplete="off" /></label>
             </div>
             <p class="contact-form-heading">A few details to get us thinking.</p>
             <div class="form-row">
-              <label>Full name<input name="name" autocomplete="name" placeholder="Your name" required /></label>
+              <label>Full name<input name="fullName" autocomplete="name" placeholder="Your name" required /></label>
               <label>Email address<input type="email" name="email" autocomplete="email" placeholder="you@example.com" required /></label>
             </div>
             <div class="form-row">
@@ -487,7 +486,7 @@
             <div class="form-row">
               <label>Phone number with country code<input type="tel" name="phone" autocomplete="tel" inputmode="tel" placeholder="+44 20 1234 5678" pattern="\+[1-9][0-9\s\-]{6,22}" maxlength="24" aria-describedby="phone-hint" required /><span class="field-hint" id="phone-hint">Include your country code, for example +44.</span></label>
               <label>Preferred contact method <span class="optional-label">OPTIONAL</span>
-                <select name="preferred-contact">
+                <select name="preferredContact">
                   <option value="" selected>No preference</option>
                   <option>Email</option>
                   <option>Phone Call</option>
@@ -496,12 +495,13 @@
               </label>
             </div>
             <label class="details-label">Address <span class="optional-label">OPTIONAL</span><textarea name="address" autocomplete="street-address" rows="2" placeholder="City, state / region and country"></textarea></label>
-            <label class="details-label">Project details / message<textarea name="message" rows="4" placeholder="Tell us what you're imagining, what you need, or what you'd like to solve." required></textarea></label>
+            <label class="details-label">Project details / message<textarea name="projectDetails" rows="4" placeholder="Tell us what you're imagining, what you need, or what you'd like to solve." required></textarea></label>
             <div class="form-submit">
               <button class="submit-button" type="submit"><span class="submit-label">Send Enquiry</span><span class="submit-icon" aria-hidden="true">↗</span></button>
               <span class="form-note" id="form-note">Please do not include passwords, payment details or other highly sensitive information.</span>
             </div>
             <p class="form-status" id="form-status" role="status" aria-live="polite" aria-atomic="true"></p>
+            <iframe class="form-response-frame" name="enquiry-response-frame" title="Enquiry submission response" aria-hidden="true" tabindex="-1"></iframe>
           </form>
         </div>
       </section>

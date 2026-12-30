@@ -18,7 +18,7 @@ Run the production build locally with:
 npm run build
 ```
 
-The build validates page metadata, the Netlify form markup, and all local asset references in `dist/`.
+The build validates page metadata, the Google Apps Script enquiry form, and all local asset references in `dist/`.
 
 ## Local preview
 
@@ -43,4 +43,4 @@ Then open `http://localhost:4173`. Local preview URLs are not written into the s
 - `sitemap.xml` — generated homepage sitemap
 - `scripts/build.mjs` — validates SEO essentials and generates the deployable static site in `dist/`
 
-The enquiry form remains configured for Netlify Forms, but GitHub Pages does not process Netlify submissions. The form intentionally reports that the service is unavailable unless Netlify is the host and has processed the form. No enquiry submission service has been connected or verified for GitHub Pages.
+The enquiry form posts to the Google Apps Script Web App configured in the form's `action` attribute. The script runs the request in a hidden iframe and accepts only a `FIKRAN_ENQUIRY` success/error message from that iframe on a Google Apps Script origin. Verify the deployed Web App and its message response before relying on live submissions. The existing Netlify deployment configuration is retained separately.

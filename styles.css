@@ -351,6 +351,7 @@ h1 em, h2 em, h3 em { color: var(--gold); font-family: var(--serif); font-weight
 .contact-form :is(input, textarea, select)[aria-invalid="true"] { border-color: #ffb7ad; box-shadow: 0 0 0 2px rgba(255, 183, 173, .16); }
 .field-hint { display: block; margin-top: 7px; color: #bfcde2; font-size: 8px; font-weight: 400; letter-spacing: normal; line-height: 1.5; text-transform: none; }
 .form-honeypot { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }
+.form-response-frame { position: absolute; width: 0; height: 0; border: 0; visibility: hidden; pointer-events: none; }
 .optional-label { margin-left: 5px; color: #818793; font-size: 6px; letter-spacing: .1em; }
 .details-label { margin-top: 18px; }
 .form-submit { display: flex; align-items: center; gap: 18px; margin-top: 22px; }

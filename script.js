@@ -90,7 +90,7 @@ if ("IntersectionObserver" in window && !reduceMotion) {
 
 document.querySelectorAll(".service-card, .project-link").forEach((link) => {
   link.addEventListener("click", () => {
-    const message = document.querySelector("#contact-form [name='message']");
+    const message = document.querySelector("#contact-form [name='projectDetails']");
     if (message && !message.value) {
       message.value = `I'm interested in exploring ${link.dataset.service}.`;
     }
@@ -105,9 +105,59 @@ if (contactForm && formStatus) {
   const emailInput = contactForm.querySelector("[name='email']");
   const submitButton = contactForm.querySelector("[type='submit']");
   const submitLabel = contactForm.querySelector(".submit-label");
-  const honeypot = contactForm.querySelector("[name='bot-field']");
-  const netlifyFormNameInput = contactForm.querySelector("[name='form-name']");
+  const honeypot = contactForm.querySelector("[name='website']");
+  const responseFrame = contactForm.querySelector("iframe[name='enquiry-response-frame']");
+  const responseTimeoutMs = 30000;
   const defaultSubmitLabel = submitLabel?.textContent || "Send Enquiry";
+  let submissionPending = false;
+  let responseTimeout;
+
+  const isAllowedResponseOrigin = (origin) => {
+    if (typeof origin !== "string") return false;
+
+    let responseOrigin;
+    try {
+      responseOrigin = new URL(origin);
+    } catch {
+      return false;
+    }
+
+    return (
+      responseOrigin.protocol === "https:" &&
+      responseOrigin.port === "" &&
+      (responseOrigin.hostname === "script.google.com" ||
+        responseOrigin.hostname.endsWith(".googleusercontent.com"))
+    );
+  };
+
+  const setSubmitting = (submitting) => {
+    submissionPending = submitting;
+    contactForm.classList.toggle("is-submitting", submitting);
+    contactForm.setAttribute("aria-busy", String(submitting));
+    if (submitButton instanceof HTMLButtonElement) submitButton.disabled = submitting;
+    if (submitLabel) submitLabel.textContent = submitting ? "Sending enquiry..." : defaultSubmitLabel;
+  };
+
+  const finishSubmission = (status) => {
+    if (!submissionPending) return;
+    window.clearTimeout(responseTimeout);
+    setSubmitting(false);
+
+    if (status === "success") {
+      contactForm.reset();
+      contactForm.querySelectorAll("[aria-invalid]").forEach((field) => {
+        field.removeAttribute("aria-invalid");
+      });
+      formStatus.dataset.state = "success";
+      formStatus.textContent =
+        "Thank you. Your enquiry was submitted successfully. We'll review it and follow up.";
+      return;
+    }
+
+    formStatus.dataset.state = "error";
+    formStatus.textContent =
+      "We couldn't submit your enquiry. Please try again in a moment.";
+  };
 
   const validateEmail = () => {
     if (!emailInput) return;
@@ -164,14 +214,42 @@ if (contactForm && formStatus) {
     }
   });
 
-  contactForm.addEventListener("submit", async (event) => {
+  window.addEventListener("message", (event) => {
+    if (
+      !responseFrame ||
+      event.source !== responseFrame.contentWindow ||
+      !isAllowedResponseOrigin(event.origin)
+    ) {
+      return;
+    }
+
+    const response = event.data;
+    if (
+      !response ||
+      typeof response !== "object" ||
+      response.source !== "FIKRAN_ENQUIRY" ||
+      (response.status !== "success" && response.status !== "error")
+    ) {
+      return;
+    }
+
+    console.info("[FIKRAN enquiry] Received backend response.", {
+      origin: event.origin,
+      status: response.status,
+    });
+    finishSubmission(response.status);
+  });
+
+  contactForm.addEventListener("submit", (event) => {
     event.preventDefault();
+    if (submissionPending) return;
+
     formStatus.textContent = "";
     formStatus.removeAttribute("data-state");
     validateEmail();
     validatePhone();
     if (!contactForm.reportValidity()) {
-      formStatus.dataset.state = "error";
+      formStatus.dataset.state = "validation";
       formStatus.textContent = "Please check the required fields and correct any highlighted details.";
       return;
     }
@@ -182,117 +260,37 @@ if (contactForm && formStatus) {
       return;
     }
 
-    const formName = contactForm.getAttribute("name");
-    const hiddenFormName = netlifyFormNameInput?.value;
-    const netlifyMarkerStillPresent =
-      window.location.protocol === "https:" && contactForm.hasAttribute("data-netlify");
-    if (formName !== "fikran-enquiry" || hiddenFormName !== "fikran-enquiry" || netlifyMarkerStillPresent) {
-      console.error("[FIKRAN enquiry] Netlify form detection/configuration is not active for this deployment.", {
-        pageUrl: window.location.href,
-        formName,
-        hiddenFormName,
-        netlifyMarkerStillPresent,
-      });
-      formStatus.dataset.state = "error";
-      formStatus.textContent =
-        "The enquiry service is not active on this deployment. Please try again later.";
-      return;
-    }
-
-    const setSubmitting = (submitting) => {
-      contactForm.classList.toggle("is-submitting", submitting);
-      contactForm.setAttribute("aria-busy", String(submitting));
-      if (submitButton instanceof HTMLButtonElement) submitButton.disabled = submitting;
-      if (submitLabel) submitLabel.textContent = submitting ? "Sending enquiry..." : defaultSubmitLabel;
-    };
-
-    const formData = new FormData(contactForm);
-    const requestUrl = new URL(contactForm.action, window.location.href);
-    const requestDetails = {
-      formName,
-      method: "POST",
-      requestUrl: requestUrl.href,
-      contentType: "application/x-www-form-urlencoded",
-      fieldNames: [...new Set(formData.keys())],
-    };
-    const requestBody = new URLSearchParams(formData).toString();
-    console.info("[FIKRAN enquiry] Submitting Netlify form.", requestDetails);
-
     setSubmitting(true);
     formStatus.dataset.state = "pending";
     formStatus.textContent = "Sending your enquiry...";
 
     try {
-      const response = await fetch(requestUrl.href, {
-        method: "POST",
-        headers: { "Content-Type": "application/x-www-form-urlencoded" },
-        body: requestBody,
-        redirect: "follow",
-      });
-      const responseBody = await response.text();
-      const responseUrl = new URL(response.url);
-      const redirectedAwayFromEndpoint =
-        response.redirected &&
-        (responseUrl.origin !== requestUrl.origin || responseUrl.pathname !== requestUrl.pathname);
-      let safeResponseBody = responseBody;
-      for (const value of formData.values()) {
-        if (typeof value !== "string" || !value) continue;
-        for (const representation of [value, encodeURIComponent(value)]) {
-          if (representation) {
-            safeResponseBody = safeResponseBody.replaceAll(representation, "[redacted]");
-          }
-        }
-      }
-      const responseContentType = response.headers.get("content-type");
-      const responseLooksLikeNotFound =
-        response.status === 404 ||
-        (/text\/html/i.test(responseContentType || "") &&
-          /(?:<title[^>]*>\s*(?:404\s*[-|:]?\s*)?page not found|>\s*page not found\s*<)/i.test(
-            responseBody
-          ));
-      const responseDetails = {
-        ...requestDetails,
-        status: response.status,
-        statusText: response.statusText,
-        redirected: response.redirected,
-        responseUrl: response.url,
-        contentType: responseContentType,
-        netlifyRequestId: response.headers.get("x-nf-request-id"),
-        responseBody: safeResponseBody.slice(0, 1200),
-      };
-
-      if (!response.ok || redirectedAwayFromEndpoint || responseLooksLikeNotFound) {
-        console.error("[FIKRAN enquiry] Netlify did not confirm the submission.", responseDetails);
-        throw new Error(
-          !response.ok
-            ? `Netlify returned HTTP ${response.status}.`
-            : redirectedAwayFromEndpoint
-              ? "The form POST was redirected to a different endpoint."
-              : "Netlify returned a not-found page instead of accepting the form."
-        );
+      if (!responseFrame || contactForm.target !== responseFrame.name) {
+        throw new Error("The Apps Script response iframe is missing or not configured as the form target.");
       }
 
-      console.info("[FIKRAN enquiry] Netlify accepted the form POST.", {
-        ...responseDetails,
-        responseBody: safeResponseBody.slice(0, 300),
+      responseTimeout = window.setTimeout(() => {
+        if (!submissionPending) return;
+        console.error("[FIKRAN enquiry] Timed out waiting for Apps Script response.", {
+          endpoint: contactForm.action,
+          timeoutMs: responseTimeoutMs,
+        });
+        finishSubmission("error");
+      }, responseTimeoutMs);
+
+      console.info("[FIKRAN enquiry] Posting enquiry to Apps Script.", {
+        endpoint: contactForm.action,
+        method: contactForm.method.toUpperCase(),
+        target: contactForm.target,
+        fieldNames: [...new Set(new FormData(contactForm).keys())],
       });
-      contactForm.reset();
-      contactForm.querySelectorAll("[aria-invalid]").forEach((field) => {
-        field.removeAttribute("aria-invalid");
-      });
-      formStatus.dataset.state = "success";
-      formStatus.textContent =
-        "Thank you. Your enquiry was submitted successfully. We'll review it and follow up.";
+      HTMLFormElement.prototype.submit.call(contactForm);
     } catch (error) {
-      console.error("[FIKRAN enquiry] Submission could not be confirmed.", {
-        ...requestDetails,
+      console.error("[FIKRAN enquiry] Could not submit enquiry to Apps Script.", {
+        endpoint: contactForm.action,
         error: error instanceof Error ? `${error.name}: ${error.message}` : String(error),
       });
-      formStatus.dataset.state = "error";
-      formStatus.textContent =
-        "We couldn't confirm that your enquiry was submitted. Please try again in a moment.";
-    } finally {
-      setSubmitting(false);
+      finishSubmission("error");
     }
   });
 }

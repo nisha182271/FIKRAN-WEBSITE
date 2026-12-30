@@ -33,49 +33,59 @@ if ((sourceHtml.match(/<h1(?:\s|>)/gi) || []).length !== 1) {
   throw new Error("The homepage must contain exactly one H1.");
 }
 
-function assertNetlifyEnquiryForm(html, source) {
+function assertAppsScriptEnquiryForm(html, source) {
   const enquiryForm = html.match(
-    /<form\b(?=[^>]*\bname="fikran-enquiry")(?=[^>]*\bdata-netlify="true")(?=[^>]*\bmethod="post")(?=[^>]*\baction="\.\/")[^>]*>[\s\S]*?<\/form>/i
+    /<form\b(?=[^>]*\bname="fikran-enquiry")(?=[^>]*\bmethod="post")(?=[^>]*\baction="https:\/\/script\.google\.com\/macros\/s\/[^"]+\/exec")(?=[^>]*\btarget="enquiry-response-frame")[^>]*>[\s\S]*?<\/form>/i
   );
-  if (!enquiryForm || !/\bname="form-name"\s+value="fikran-enquiry"/i.test(enquiryForm[0])) {
-    throw new Error(`${source} must contain the POST "fikran-enquiry" form, its hidden form-name field, and a relative action.`);
+  if (!enquiryForm) {
+    throw new Error(`${source} must contain the POST "fikran-enquiry" form targeting its deployed Apps Script endpoint and response iframe.`);
+  }
+  if (/\bdata-netlify(?:\s*=|\s|>)/i.test(enquiryForm[0]) || /\bname="form-name"/i.test(enquiryForm[0])) {
+    throw new Error(`${source} must not retain Netlify-specific form attributes or fields.`);
   }
 
   for (const field of [
-    "name",
+    "fullName",
     "email",
     "company",
     "phone",
     "address",
     "service",
-    "preferred-contact",
-    "message",
+    "preferredContact",
+    "projectDetails",
+    "website",
   ]) {
     if (!new RegExp(`\\bname="${field}"`).test(enquiryForm[0])) {
       throw new Error(`${source} is missing the "${field}" enquiry field.`);
     }
   }
+
+  if (!/\<iframe\b(?=[^>]*\bname="enquiry-response-frame")/i.test(enquiryForm[0])) {
+    throw new Error(`${source} is missing the named iframe target for Apps Script responses.`);
+  }
 }
 
-assertNetlifyEnquiryForm(sourceHtml, "index.html");
+assertAppsScriptEnquiryForm(sourceHtml, "index.html");
 
-function assertNetlifySubmissionHandler(script, source) {
+function assertAppsScriptSubmissionHandler(script, source) {
   for (const [requirement, pattern] of [
-    ["a POST to the form action", /fetch\(requestUrl\.href,\s*\{\s*method:\s*"POST"/],
-    ["a URL-encoded FormData payload", /new URLSearchParams\(formData\)\.toString\(\)/],
-    ["HTTP response status handling", /!response\.ok/],
-    ["redirect target handling", /response\.redirected/],
-    ["response body diagnostics", /await response\.text\(\)/],
-    ["HTML not-found response detection", /responseLooksLikeNotFound/],
-    ["an unprocessed-form detection guard", /netlifyMarkerStillPresent/],
+    ["the Apps Script response iframe", /iframe\[name='enquiry-response-frame'\]/],
+    ["source-window verification for iframe messages", /event\.source !== responseFrame\.contentWindow/],
+    [
+      "HTTPS allowlisting for Apps Script and googleusercontent.com subdomains",
+      /const isAllowedResponseOrigin = \(origin\) =>[\s\S]*responseOrigin\.protocol === "https:"[\s\S]*responseOrigin\.hostname === "script\.google\.com"[\s\S]*responseOrigin\.hostname\.endsWith\("\.googleusercontent\.com"\)[\s\S]*!isAllowedResponseOrigin\(event\.origin\)/,
+    ],
+    ["backend message source and status validation", /response\.source !== "FIKRAN_ENQUIRY"[\s\S]*response\.status !== "success"[\s\S]*response\.status !== "error"/],
+    ["a pending-request timeout", /responseTimeoutMs[\s\S]*window\.setTimeout/],
+    ["a native POST into the response iframe", /HTMLFormElement\.prototype\.submit\.call\(contactForm\)/],
   ]) {
     if (!pattern.test(script)) {
-      throw new Error(`${source} is missing ${requirement} for Netlify enquiry submissions.`);
+      throw new Error(`${source} is missing ${requirement} for Apps Script enquiry submissions.`);
     }
   }
 }
 
-assertNetlifySubmissionHandler(sourceScript, "script.js");
+assertAppsScriptSubmissionHandler(sourceScript, "script.js");
 
 const elementIds = new Set(
   [...sourceHtml.matchAll(/\bid="([^"]+)"/g)].map((match) => match[1])
@@ -136,11 +146,11 @@ for (const file of ["index.html", "styles.css", "script.js", "favicon.svg"]) {
 await cp(resolve(root, "assets"), resolve(output, "assets"), { recursive: true });
 await cp(resolve(root, "public", "images"), resolve(output, "images"), { recursive: true });
 await writeFile(resolve(output, "index.html"), html);
-assertNetlifyEnquiryForm(
+assertAppsScriptEnquiryForm(
   await readFile(resolve(output, "index.html"), "utf8"),
   "dist/index.html"
 );
-assertNetlifySubmissionHandler(
+assertAppsScriptSubmissionHandler(
   await readFile(resolve(output, "script.js"), "utf8"),
   "dist/script.js"
 );
