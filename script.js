@@ -172,11 +172,14 @@ if (contactForm && formStatus) {
   const validatePhone = () => {
     if (!phoneInput) return;
     const value = phoneInput.value.trim();
-    const digits = value.replace(/\D/g, "");
-    const valid = /^\+[1-9][0-9\s-]*$/.test(value) && digits.length >= 8 && digits.length <= 15;
+    const normalized = value.replace(/[\s-]/g, "");
+    const isIndianMobile =
+      /^[6-9]\d{9}$/.test(normalized) || /^\+91[6-9]\d{9}$/.test(normalized);
+    const isInternational = /^\+[1-9]\d{7,14}$/.test(normalized) && !normalized.startsWith("+91");
+    const valid = isIndianMobile || isInternational;
     phoneInput.setCustomValidity(
       value && !valid
-        ? "Enter a valid international phone number, including your country code."
+        ? "Enter a 10-digit Indian mobile number or a valid international number with its country code."
         : ""
     );
   };
