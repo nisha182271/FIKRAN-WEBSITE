@@ -39,4 +39,4 @@ Then open `http://localhost:4173`. Local preview URLs are not written into the s
 - `sitemap.xml` — generated homepage sitemap
 - `scripts/build.mjs` — validates SEO essentials and generates the deployable static site in `dist/`
 
-The enquiry form validates required fields in the browser but is not connected to a submission service. Before launch, configure a secure server-side endpoint or trusted form service, then connect it to the form handler. No enquiry is sent until that integration is in place.
+The enquiry form submits through Netlify Forms with browser validation and a honeypot spam field. When deploying on Netlify, enable form detection in the site settings and deploy the generated `dist/` output so Netlify can detect the `business-enquiry` form. Confirm that the form appears in the Netlify dashboard and submit a test enquiry after deployment. Local static preview servers do not process Netlify form submissions.

@@ -101,13 +101,123 @@ const contactForm = document.querySelector("#contact-form");
 const formStatus = document.querySelector("#form-status");
 
 if (contactForm && formStatus) {
-  contactForm.addEventListener("submit", (event) => {
+  const phoneInput = contactForm.querySelector("[name='contact-number']");
+  const emailInput = contactForm.querySelector("[name='email']");
+  const submitButton = contactForm.querySelector("[type='submit']");
+  const submitLabel = contactForm.querySelector(".submit-label");
+  const honeypot = contactForm.querySelector("[name='bot-field']");
+  const defaultSubmitLabel = submitLabel?.textContent || "Send Enquiry";
+
+  const validateEmail = () => {
+    if (!emailInput) return;
+    const value = emailInput.value.trim();
+    emailInput.setCustomValidity(
+      value && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)
+        ? "Enter a valid email address, such as name@example.com."
+        : ""
+    );
+  };
+
+  const validatePhone = () => {
+    if (!phoneInput) return;
+    const value = phoneInput.value.trim();
+    const digits = value.replace(/\D/g, "");
+    const valid = /^\+[1-9][0-9\s-]*$/.test(value) && digits.length >= 8 && digits.length <= 15;
+    phoneInput.setCustomValidity(
+      value && !valid
+        ? "Enter a valid international phone number, including your country code."
+        : ""
+    );
+  };
+
+  contactForm.addEventListener(
+    "invalid",
+    (event) => {
+      const field = event.target;
+      if (
+        field instanceof HTMLInputElement ||
+        field instanceof HTMLSelectElement ||
+        field instanceof HTMLTextAreaElement
+      ) {
+        field.setAttribute("aria-invalid", "true");
+      }
+      formStatus.dataset.state = "validation";
+      formStatus.textContent = "Please check the required fields and correct any highlighted details.";
+    },
+    true
+  );
+
+  contactForm.addEventListener("input", (event) => {
+    const field = event.target;
+    if (field instanceof HTMLInputElement || field instanceof HTMLSelectElement || field instanceof HTMLTextAreaElement) {
+      if (field === emailInput) validateEmail();
+      if (field === phoneInput) validatePhone();
+      field.toggleAttribute("aria-invalid", !field.validity.valid);
+    }
+    if (
+      formStatus.dataset.state === "validation" &&
+      [...contactForm.querySelectorAll("input, select, textarea")].every((input) => input.validity.valid)
+    ) {
+      formStatus.textContent = "";
+      formStatus.removeAttribute("data-state");
+    }
+  });
+
+  contactForm.addEventListener("submit", async (event) => {
     event.preventDefault();
     formStatus.textContent = "";
-    if (!contactForm.reportValidity()) return;
+    formStatus.removeAttribute("data-state");
+    validateEmail();
+    validatePhone();
+    if (!contactForm.reportValidity()) {
+      formStatus.dataset.state = "error";
+      formStatus.textContent = "Please check the required fields and correct any highlighted details.";
+      return;
+    }
 
-    formStatus.textContent =
-      "No submission endpoint is configured, so your enquiry has not been sent.";
+    if (honeypot?.value.trim()) {
+      formStatus.dataset.state = "error";
+      formStatus.textContent = "We couldn't submit your enquiry. Please try again.";
+      return;
+    }
+
+    const setSubmitting = (submitting) => {
+      contactForm.classList.toggle("is-submitting", submitting);
+      contactForm.setAttribute("aria-busy", String(submitting));
+      if (submitButton instanceof HTMLButtonElement) submitButton.disabled = submitting;
+      if (submitLabel) submitLabel.textContent = submitting ? "Sending enquiry..." : defaultSubmitLabel;
+    };
+
+    setSubmitting(true);
+    formStatus.dataset.state = "pending";
+    formStatus.textContent = "Sending your enquiry...";
+
+    try {
+      const response = await fetch(contactForm.action, {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams(new FormData(contactForm)).toString(),
+      });
+
+      if (!response.ok) {
+        throw new Error(`Enquiry submission failed with status ${response.status}.`);
+      }
+
+      contactForm.reset();
+      contactForm.querySelectorAll("[aria-invalid]").forEach((field) => {
+        field.removeAttribute("aria-invalid");
+      });
+      formStatus.dataset.state = "success";
+      formStatus.textContent =
+        "Thank you. Your enquiry was submitted successfully. We'll review it and follow up.";
+    } catch (error) {
+      console.error("Enquiry submission failed.", error);
+      formStatus.dataset.state = "error";
+      formStatus.textContent =
+        "We couldn't confirm that your enquiry was submitted. Please try again in a moment.";
+    } finally {
+      setSubmitting(false);
+    }
   });
 }
 
