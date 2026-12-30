@@ -17,6 +17,7 @@ if (/localhost|127\.0\.0\.1|0\.0\.0\.0/i.test(productionUrl.hostname)) {
 
 const origin = productionUrl.origin;
 const sourceHtml = await readFile(resolve(root, "index.html"), "utf8");
+const sourceScript = await readFile(resolve(root, "script.js"), "utf8");
 
 if (/noindex|nofollow/i.test(sourceHtml)) {
   throw new Error("Remove accidental noindex/nofollow directives before building the public website.");
@@ -25,6 +26,50 @@ if (/noindex|nofollow/i.test(sourceHtml)) {
 if ((sourceHtml.match(/<h1(?:\s|>)/gi) || []).length !== 1) {
   throw new Error("The homepage must contain exactly one H1.");
 }
+
+function assertNetlifyEnquiryForm(html, source) {
+  const enquiryForm = html.match(
+    /<form\b(?=[^>]*\bname="fikran-enquiry")(?=[^>]*\bdata-netlify="true")(?=[^>]*\bmethod="post")(?=[^>]*\baction="\/")[^>]*>[\s\S]*?<\/form>/i
+  );
+  if (!enquiryForm || !/\bname="form-name"\s+value="fikran-enquiry"/i.test(enquiryForm[0])) {
+    throw new Error(`${source} must contain the POST Netlify Forms "fikran-enquiry" form and hidden form-name field.`);
+  }
+
+  for (const field of [
+    "name",
+    "email",
+    "company",
+    "phone",
+    "address",
+    "service",
+    "preferred-contact",
+    "message",
+  ]) {
+    if (!new RegExp(`\\bname="${field}"`).test(enquiryForm[0])) {
+      throw new Error(`${source} is missing the "${field}" enquiry field.`);
+    }
+  }
+}
+
+assertNetlifyEnquiryForm(sourceHtml, "index.html");
+
+function assertNetlifySubmissionHandler(script, source) {
+  for (const [requirement, pattern] of [
+    ["a POST to the form action", /fetch\(requestUrl\.href,\s*\{\s*method:\s*"POST"/],
+    ["a URL-encoded FormData payload", /new URLSearchParams\(formData\)\.toString\(\)/],
+    ["HTTP response status handling", /!response\.ok/],
+    ["redirect target handling", /response\.redirected/],
+    ["response body diagnostics", /await response\.text\(\)/],
+    ["HTML not-found response detection", /responseLooksLikeNotFound/],
+    ["an unprocessed-form detection guard", /netlifyMarkerStillPresent/],
+  ]) {
+    if (!pattern.test(script)) {
+      throw new Error(`${source} is missing ${requirement} for Netlify enquiry submissions.`);
+    }
+  }
+}
+
+assertNetlifySubmissionHandler(sourceScript, "script.js");
 
 const elementIds = new Set(
   [...sourceHtml.matchAll(/\bid="([^"]+)"/g)].map((match) => match[1])
@@ -85,6 +130,14 @@ for (const file of ["index.html", "styles.css", "script.js", "favicon.svg"]) {
 await cp(resolve(root, "assets"), resolve(output, "assets"), { recursive: true });
 await cp(resolve(root, "public", "images"), resolve(output, "images"), { recursive: true });
 await writeFile(resolve(output, "index.html"), html);
+assertNetlifyEnquiryForm(
+  await readFile(resolve(output, "index.html"), "utf8"),
+  "dist/index.html"
+);
+assertNetlifySubmissionHandler(
+  await readFile(resolve(output, "script.js"), "utf8"),
+  "dist/script.js"
+);
 await writeFile(resolve(output, "robots.txt"), robots);
 await writeFile(resolve(output, "sitemap.xml"), sitemap);
 await writeFile(resolve(root, "sitemap.xml"), sitemap);

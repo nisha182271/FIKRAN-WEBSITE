@@ -101,11 +101,12 @@ const contactForm = document.querySelector("#contact-form");
 const formStatus = document.querySelector("#form-status");
 
 if (contactForm && formStatus) {
-  const phoneInput = contactForm.querySelector("[name='contact-number']");
+  const phoneInput = contactForm.querySelector("[name='phone']");
   const emailInput = contactForm.querySelector("[name='email']");
   const submitButton = contactForm.querySelector("[type='submit']");
   const submitLabel = contactForm.querySelector(".submit-label");
   const honeypot = contactForm.querySelector("[name='bot-field']");
+  const netlifyFormNameInput = contactForm.querySelector("[name='form-name']");
   const defaultSubmitLabel = submitLabel?.textContent || "Send Enquiry";
 
   const validateEmail = () => {
@@ -181,6 +182,23 @@ if (contactForm && formStatus) {
       return;
     }
 
+    const formName = contactForm.getAttribute("name");
+    const hiddenFormName = netlifyFormNameInput?.value;
+    const netlifyMarkerStillPresent =
+      window.location.protocol === "https:" && contactForm.hasAttribute("data-netlify");
+    if (formName !== "fikran-enquiry" || hiddenFormName !== "fikran-enquiry" || netlifyMarkerStillPresent) {
+      console.error("[FIKRAN enquiry] Netlify form detection/configuration is not active for this deployment.", {
+        pageUrl: window.location.href,
+        formName,
+        hiddenFormName,
+        netlifyMarkerStillPresent,
+      });
+      formStatus.dataset.state = "error";
+      formStatus.textContent =
+        "The enquiry service is not active on this deployment. Please try again later.";
+      return;
+    }
+
     const setSubmitting = (submitting) => {
       contactForm.classList.toggle("is-submitting", submitting);
       contactForm.setAttribute("aria-busy", String(submitting));
@@ -188,21 +206,76 @@ if (contactForm && formStatus) {
       if (submitLabel) submitLabel.textContent = submitting ? "Sending enquiry..." : defaultSubmitLabel;
     };
 
+    const formData = new FormData(contactForm);
+    const requestUrl = new URL(contactForm.action, window.location.href);
+    const requestDetails = {
+      formName,
+      method: "POST",
+      requestUrl: requestUrl.href,
+      contentType: "application/x-www-form-urlencoded",
+      fieldNames: [...new Set(formData.keys())],
+    };
+    const requestBody = new URLSearchParams(formData).toString();
+    console.info("[FIKRAN enquiry] Submitting Netlify form.", requestDetails);
+
     setSubmitting(true);
     formStatus.dataset.state = "pending";
     formStatus.textContent = "Sending your enquiry...";
 
     try {
-      const response = await fetch(contactForm.action, {
+      const response = await fetch(requestUrl.href, {
         method: "POST",
         headers: { "Content-Type": "application/x-www-form-urlencoded" },
-        body: new URLSearchParams(new FormData(contactForm)).toString(),
+        body: requestBody,
+        redirect: "follow",
       });
+      const responseBody = await response.text();
+      const responseUrl = new URL(response.url);
+      const redirectedAwayFromEndpoint =
+        response.redirected &&
+        (responseUrl.origin !== requestUrl.origin || responseUrl.pathname !== requestUrl.pathname);
+      let safeResponseBody = responseBody;
+      for (const value of formData.values()) {
+        if (typeof value !== "string" || !value) continue;
+        for (const representation of [value, encodeURIComponent(value)]) {
+          if (representation) {
+            safeResponseBody = safeResponseBody.replaceAll(representation, "[redacted]");
+          }
+        }
+      }
+      const responseContentType = response.headers.get("content-type");
+      const responseLooksLikeNotFound =
+        response.status === 404 ||
+        (/text\/html/i.test(responseContentType || "") &&
+          /(?:<title[^>]*>\s*(?:404\s*[-|:]?\s*)?page not found|>\s*page not found\s*<)/i.test(
+            responseBody
+          ));
+      const responseDetails = {
+        ...requestDetails,
+        status: response.status,
+        statusText: response.statusText,
+        redirected: response.redirected,
+        responseUrl: response.url,
+        contentType: responseContentType,
+        netlifyRequestId: response.headers.get("x-nf-request-id"),
+        responseBody: safeResponseBody.slice(0, 1200),
+      };
 
-      if (!response.ok) {
-        throw new Error(`Enquiry submission failed with status ${response.status}.`);
+      if (!response.ok || redirectedAwayFromEndpoint || responseLooksLikeNotFound) {
+        console.error("[FIKRAN enquiry] Netlify did not confirm the submission.", responseDetails);
+        throw new Error(
+          !response.ok
+            ? `Netlify returned HTTP ${response.status}.`
+            : redirectedAwayFromEndpoint
+              ? "The form POST was redirected to a different endpoint."
+              : "Netlify returned a not-found page instead of accepting the form."
+        );
       }
 
+      console.info("[FIKRAN enquiry] Netlify accepted the form POST.", {
+        ...responseDetails,
+        responseBody: safeResponseBody.slice(0, 300),
+      });
       contactForm.reset();
       contactForm.querySelectorAll("[aria-invalid]").forEach((field) => {
         field.removeAttribute("aria-invalid");
@@ -211,7 +284,10 @@ if (contactForm && formStatus) {
       formStatus.textContent =
         "Thank you. Your enquiry was submitted successfully. We'll review it and follow up.";
     } catch (error) {
-      console.error("Enquiry submission failed.", error);
+      console.error("[FIKRAN enquiry] Submission could not be confirmed.", {
+        ...requestDetails,
+        error: error instanceof Error ? `${error.name}: ${error.message}` : String(error),
+      });
       formStatus.dataset.state = "error";
       formStatus.textContent =
         "We couldn't confirm that your enquiry was submitted. Please try again in a moment.";
